@@ -1,8 +1,9 @@
-############################## CODE: Alexis Aubel (alexis.aubel@gmail.com) ##############################
+############################# CODE: Alexis Aubel (alexis.aubel@lmd.ipsl.fr) #############################
 #                                                                                                       #
 #          All functions used in other notebooks, mainly for imports and computing barycenters          #
 #########################################################################################################
 
+import os
 import xarray as xr
 import numpy as np
 import matplotlib.animation as animation
@@ -20,21 +21,30 @@ def import_from_name(sim_names: list):
 def import_from_path(path_names: list):
     datasets = []
     for path in path_names:
-        datasets.append(xr.open_dataset(path))
         #In case of file of over 1000 time save, the saved file is divided into 2Dcom_1.nc, _2.nc, etc. Here we take it into account for up to 2Dcom_9.nc, but the merge is very slow.
         if '.2Dcom_1.nc' in path:
-            try:
-                for i in range(2,10):
-                    datasets[-1] = xr.merge([datasets[-1], xr.open_dataset(path[:-4]+str(i)+'.nc')])
-            except FileNotFoundError:
-                pass
+            base, ext = os.path.splitext(path)
+            candidates = [f"{base[:-1]}{i}{ext}" for i in range(1, 10)]
+            files = [f for f in candidates if os.path.exists(f)]
+            if not files:
+                raise FileNotFoundError(f"No files found among: {candidates}")
+            ds = xr.open_mfdataset(
+                files,
+                combine="by_coords",
+                #concat_dim="time",
+                #chunks={"time": 100},   # tune chunk size
+                parallel=True
+            )
+            datasets.append(ds)
+        else:
+            datasets.append(xr.open_dataset(path))
     return datasets
 
 def import_3D_from_name(sim_names: list):
     directory = '/fs3/group/mullegrp/Alexis_Aubel/NETCDF_files/'
     #Parametered here for a maximum of 30 days. Over that, need to extend the timing list.
     timings = ['000' + str(i) for i in range(360,1000,360)] + ['00' + str(i) for i in range(1080,10000,360)] + ['0' + str(i) for i in range(10080,100000,360)] + [str(i) for i in range(100080,259201,360)]
-    list_path_3D = [[directory + sim_name + '/RCE_MC_' + sim_name + '_64_0000' + time + '.nc' for time in timings[::6]] for sim_name in sim_names]
+    list_path_3D = [[directory + sim_name + '/RCE_MC_' + sim_name + '_64_0000' + time + '.nc' for time in timings[::12]] for sim_name in sim_names]
     return [import_3D_from_path(path_list) for path_list in list_path_3D]
     
 
@@ -68,10 +78,18 @@ def extract_speed(sim_name: str):
     speed=float(substring[0]+'.'+substring[2])
     return speed
 
-def get_sim_desc(sim_name: str):
-    wind_type=extract_type(sim_name)
+def get_sim_desc(sim_name: str, pandas=False):
     wind_speed=extract_speed(sim_name)
-    return wind_type + "%.1f"%wind_speed
+    if wind_speed==0.7:
+        result = '$EXP_{weak}$'
+    elif wind_speed==2:
+        result = '$EXP_{mod}$'
+    else:
+        result = '$EXP_{strong}$'
+    if pandas:
+        return result
+    else:
+        return '$\mathregular{' + result[1:-1] + '}$'
 
 def get_U_target(sim_name: str):
     wind_type=extract_type(sim_name)
